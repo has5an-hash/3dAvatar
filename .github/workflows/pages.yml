@@ -42,9 +42,9 @@ jobs:
       - name: Publish static site to gh-pages
         uses: peaceiris/actions-gh-pages@v4
         with:
-          github_token: \${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./dist
           publish_branch: gh-pages
           force_orphan: true
           enable_jekyll: false
-          commit_message: "Deploy Avatar Studio from \${{ github.sha }}"
+          commit_message: "Deploy Avatar Studio from ${{ github.sha }}"
