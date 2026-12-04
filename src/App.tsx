@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
   Camera,
   Check,
@@ -177,7 +178,7 @@ const OPTION_LABELS: Record<string, string> = {
   ice: 'یخی'
 };
 
-const SECTION_ICONS: Record<string, React.ComponentType<{ size?: number }>> = {
+const SECTION_ICONS: Record<string, LucideIcon> = {
   face: ScanFace,
   skin: Droplets,
   eyes: Eye,
