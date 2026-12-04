@@ -34,4 +34,12 @@ The 3D human runtime is provided by [HumanForge](https://github.com/abdulrehman0
 
 ## Status
 
-The repository was empty when the prototype work began. This README records the agreed scope; implementation and browser testing are tracked in the phase-one branch. The demo is not considered ready until the GitHub Actions build and live page are verified.
+The repository was empty when the prototype work began. This README records the agreed scope; implementation and browser testing are tracked in the phase-one branch. The phase-one branch builds the app and publishes the generated site to the `gh-pages` branch after the pinned HumanForge assets and TypeScript build pass.
+
+### One-time GitHub Pages setting
+
+The connected GitHub integration can push the site files, but it cannot change the repository's Pages administration setting. After the first successful workflow creates `gh-pages`, open **Settings → Pages**, choose **Deploy from a branch**, select **gh-pages** and **/(root)**, then save. GitHub will publish the demo at:
+
+https://has5an-hash.github.io/3dAvatar/
+
+The demo is considered live only after that URL loads successfully in a browser.
