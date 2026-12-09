@@ -68,6 +68,7 @@ async function main() {
   const chunks = [];
   let nextOffset = 0;
   const compactSections = [];
+  const alignmentByDtype = { float32: 4, int32: 4, uint16: 2, int8: 1, uint8: 1 };
   for (const section of header.sections) {
     const start = payloadStart + section.offset;
     const end = start + section.byteLength;
@@ -83,6 +84,13 @@ async function main() {
       data = Buffer.alloc(0);
     }
 
+    const alignment = alignmentByDtype[section.dtype];
+    if (!alignment) throw new Error('Unsupported GNM section dtype: ' + section.dtype);
+    const padding = (alignment - (nextOffset % alignment)) % alignment;
+    if (padding) {
+      chunks.push(Buffer.alloc(padding));
+      nextOffset += padding;
+    }
     compactSections.push({ ...section, offset: nextOffset, byteLength: data.length });
     chunks.push(data);
     nextOffset += data.length;
@@ -96,7 +104,9 @@ async function main() {
   }
   header.sections = compactSections;
 
-  const headerBytes = Buffer.from(JSON.stringify(header), 'utf8');
+  let headerText = JSON.stringify(header);
+  while ((12 + Buffer.byteLength(headerText, 'utf8')) % 4 !== 0) headerText += ' ';
+  const headerBytes = Buffer.from(headerText, 'utf8');
   const prefix = Buffer.alloc(12);
   prefix.write('GNMW', 0, 'ascii');
   prefix.writeUInt32LE(1, 4);
