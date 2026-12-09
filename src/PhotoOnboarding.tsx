@@ -163,13 +163,17 @@ async function fitFromFrontPhoto(
   if (!context) throw new Error('آماده‌سازی تصویر چهره ناموفق بود.');
   context.drawImage(source, cropX, cropY, cropWidth, cropHeight, 0, 0, crop.width, crop.height);
   const refined = detector.detect(crop).faceLandmarks?.[0] as Landmark[] | undefined;
-  const landmarks = refined && refined.length >= 468 ? refined : initial;
-  const pixels = context.getImageData(0, 0, crop.width, crop.height);
+  const useCrop = Boolean(refined && refined.length >= 468);
+  const fitCanvas = useCrop ? crop : source;
+  const landmarks = useCrop ? refined as Landmark[] : initial;
+  const fitContext = fitCanvas.getContext('2d', { willReadFrequently: true });
+  if (!fitContext) throw new Error('خواندن تصویر چهره ناموفق بود.');
+  const pixels = fitContext.getImageData(0, 0, fitCanvas.width, fitCanvas.height);
   const result = fitSelfie(
     pkg,
     landmarks,
-    { width: crop.width, height: crop.height },
-    { width: crop.width, height: crop.height, data: pixels.data },
+    { width: fitCanvas.width, height: fitCanvas.height },
+    { width: fitCanvas.width, height: fitCanvas.height, data: pixels.data },
     { hints: { gender: gender === 'male' ? 1 : 0 } }
   );
   return result.config;
@@ -464,7 +468,7 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
             {PHOTO_SLOTS.map((slot, index) => (
               <button type="button" key={slot.id} className={'photo-angle-item' + (currentSlot === slot.id ? ' active' : '') + (photoUrls[slot.id] ? ' completed' : '')}
                 onClick={() => { stopCamera(); setCurrentSlot(slot.id); setFitConfig(null); }}>
-                <span className="photo-angle-thumb">{photoUrls[slot.id] ? <img src={photoUrls[slot.id]} alt="" /> : String(index + 1).toLocaleString('fa-IR')}{photoUrls[slot.id] ? <i><Check size={12} /></i> : null}</span>
+                <span className="photo-angle-thumb">{photoUrls[slot.id] ? <img src={photoUrls[slot.id]} alt="" /> : new Intl.NumberFormat('fa-IR').format(index + 1)}{photoUrls[slot.id] ? <i><Check size={12} /></i> : null}</span>
                 <span className="photo-angle-text"><strong>{slot.title}</strong><small>{slot.angle} • {slot.optional ? 'اختیاری' : index === 0 ? 'عکس اصلی' : 'تکمیلی'}</small></span>
                 <ChevronLeft size={16} />
               </button>
@@ -509,7 +513,7 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
 
           <div className="photo-capture-footer">
             <button type="button" className="photo-step-button" onClick={previousSlot} disabled={slotIndex === 0}><ArrowRight size={16} /> قبلی</button>
-            <span>{String(slotIndex + 1).toLocaleString('fa-IR')} از ۶</span>
+            <span>{new Intl.NumberFormat('fa-IR').format(slotIndex + 1)} از ۶</span>
             <button type="button" className="photo-step-button" onClick={nextSlot} disabled={slotIndex === 5}>زاویه بعدی <ArrowLeft size={16} /></button>
           </div>
         </section>
