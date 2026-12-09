@@ -5,7 +5,7 @@ A web-based 3D avatar customization prototype. This milestone adds a local-first
 ## Current photo workflow
 
 - Camera capture and manual image upload for front, left/right 45-degree, left/right profile and optional back-of-head views.
-- In-browser face detection and basic image-quality feedback for face presence, position and lighting.
+- In-browser face detection and image-quality feedback for face presence, framing, angle, exposure, resolution and sharpness.
 - Front-photo fitting with HumanForge fitSelfie: face-detail sliders, skin texture/tint and eye color.
 - MediaPipe Face Landmarker and its WASM runtime are prepared into public/models and served by this app.
 - Original photos are kept in browser IndexedDB only; no photo or video is sent to a server.
