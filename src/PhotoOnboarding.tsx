@@ -95,6 +95,34 @@ async function canvasFromBlob(blob: Blob): Promise<HTMLCanvasElement> {
   return canvas;
 }
 
+function calculateSharpness(canvas: HTMLCanvasElement): number {
+  const width = 96, height = 96;
+  const sample = document.createElement('canvas');
+  sample.width = width;
+  sample.height = height;
+  const context = sample.getContext('2d', { willReadFrequently: true });
+  if (!context) return 0;
+  context.drawImage(canvas, 0, 0, width, height);
+  const pixels = context.getImageData(0, 0, width, height).data;
+  const gray = new Float32Array(width * height);
+  for (let i = 0; i < gray.length; i++) {
+    const p = i * 4;
+    gray[i] = 0.299 * pixels[p] + 0.587 * pixels[p + 1] + 0.114 * pixels[p + 2];
+  }
+  let sum = 0, sumSquared = 0, count = 0;
+  for (let y = 1; y < height - 1; y++) {
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      const laplacian = gray[i - width] + gray[i + width] + gray[i - 1] + gray[i + 1] - 4 * gray[i];
+      sum += laplacian;
+      sumSquared += laplacian * laplacian;
+      count++;
+    }
+  }
+  const mean = sum / Math.max(1, count);
+  return Math.max(0, sumSquared / Math.max(1, count) - mean * mean);
+}
+
 function inspectCanvas(canvas: HTMLCanvasElement, slot: PhotoSlotId, detector: FaceLandmarker | null): PhotoQuality {
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) return { faceDetected: false, notes: ['خواندن تصویر ناموفق بود.'] };
@@ -112,7 +140,9 @@ function inspectCanvas(canvas: HTMLCanvasElement, slot: PhotoSlotId, detector: F
     try { landmarks = detector.detect(canvas).faceLandmarks?.[0] as Landmark[] | undefined; } catch { landmarks = undefined; }
   }
   if (slot !== 'backHead') {
-    if (!landmarks || landmarks.length < 468) {
+    if (!detector) {
+      notes.push('موتور تشخیص هنوز آماده نیست؛ بررسی چهره پس از بارگذاری مدل انجام می‌شود.');
+    } else if (!landmarks || landmarks.length < 468) {
       notes.push(slot === 'front'
         ? 'چهره شناسایی نشد؛ مستقیم رو به دوربین بایست و چیزی جلوی صورت نباشد.'
         : 'چهره کامل شناسایی نشد؛ در صورت نیاز این زاویه را دوباره ثبت کن.');
@@ -132,6 +162,8 @@ function inspectCanvas(canvas: HTMLCanvasElement, slot: PhotoSlotId, detector: F
   }
   if (brightness < 48) notes.push('نور تصویر کم است؛ روبه‌روی نور ملایم قرار بگیر.');
   if (brightness > 218) notes.push('نور تصویر زیاد است؛ از نور مستقیم دور شو.');
+  if (canvas.width < 512 || canvas.height < 512) notes.push('وضوح عکس پایین است؛ تصویر باکیفیت‌تری انتخاب کن.');
+  if (calculateSharpness(canvas) < 24) notes.push('تصویر کمی تار است؛ گوشی را ثابت نگه دار و دوباره عکس بگیر.');
   return { faceDetected: Boolean(landmarks && landmarks.length >= 468), notes };
 }
 
