@@ -4,19 +4,21 @@ A web-based 3D avatar customization prototype. This milestone adds a local-first
 
 ## Current photo workflow
 
-- Camera capture and manual image upload for front, left/right 45-degree, left/right profile and optional back-of-head views.
-- In-browser face detection and image-quality feedback for face presence, framing, angle, exposure, resolution and sharpness.
+- Camera-first live scan: the user grants camera permission once, then the wizard automatically guides and captures five views (front, left/right 45-degree, left/right near-profile).
+- MediaPipe runs in VIDEO mode in the browser and waits for a stable face pose, centered framing, usable lighting and sufficient sharpness before each automatic capture.
+- The scan advances to the next angle automatically; users do not need to press a shutter button between views.
+- If camera access is unavailable, a single front-photo upload remains as a limited fallback for creating an initial face fit.
 - Front-photo fitting with HumanForge fitSelfie: face-detail sliders, skin texture/tint and eye color.
 - MediaPipe Face Landmarker and its WASM runtime are prepared into public/models and served by this app.
 - Original photos are kept in browser IndexedDB only; no photo or video is sent to a server.
-- Users can delete locally stored photos from the onboarding screen.
+- Users can delete locally stored photos from the onboarding screen and resume an incomplete scan later.
 - The fitted config is saved with the existing local avatar configuration and can be edited in the 3D studio.
 
 ## Important fitting limits
 
 This is an initial face-fitting pipeline, not a promise of an exact digital twin.
 
-- The current HumanForge solver fits from the front-facing image only. Additional angle photos are collected and stored locally for review and future multi-view fitting; they are not yet combined into a multi-view geometry solve.
+- The current HumanForge solver still fits from the front-facing image only. The other four views are captured automatically and stored locally, but are not yet combined into a multi-view geometry solve.
 - Hair style/color, beard, fine wrinkles, exact nose profile and other fine identity details are not fully inferred. These still require manual adjustment or a later fitting milestone.
 - Body, hand, finger and nail photo-fitting flows are not part of this face milestone.
 - Camera quality feedback is advisory. A detected face does not guarantee a precise reconstruction.
