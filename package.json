@@ -5,11 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "predev": "npm run prepare:models",
+    "predev": "npm run prepare:models && npm run prepare:gnm",
     "build": "tsc -b && vite build",
-    "prebuild": "npm run prepare:models",
+    "prebuild": "npm run prepare:models && npm run prepare:gnm",
     "preview": "vite preview --host 0.0.0.0",
-    "prepare:models": "node scripts/prepare-models.mjs"
+    "prepare:models": "node scripts/prepare-models.mjs",
+    "prepare:gnm": "node scripts/prepare-gnm-fit-model.mjs"
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "1.1.1",

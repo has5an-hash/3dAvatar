@@ -59,9 +59,9 @@ See THIRD_PARTY_NOTICES.md for runtime, model and asset attribution. The public 
 The separate `?gnm-lab=1` route is an experimental real-mesh fitting proof of concept:
 
 - Uses Google's GNM Head v3 parametric mesh and the Apache-2.0 browser fitting implementation from Google XR Blocks.
-- Downloads the pinned, quantized web model (~35 MB) and UV sidecar on demand from the pinned XR Blocks assets revision.
+- Builds a compact fit-only GNM asset (~2.2 MB) from the pinned 35 MB upstream model; the user downloads only the compact model and small UV sidecar.
 - Uses MediaPipe landmarks and a differential, ridge-regularized identity solve to fit 24 leading identity components from a frontal image.
 - Generates and renders the resulting personalized 3D head mesh in Three.js in the browser. No photo is sent to an application server.
 - It currently fits one frontal image only. The five-angle scan is not yet combined into a multi-view identity solve, and photo texture baking is not yet implemented. This is a genuine parametric mesh fit, not a finished digital twin.
 
-The web model and the fitting runtime are client-side. No Python, GPU server, or paid AI API is required for this prototype. See `docs/architecture-and-cost.md` and `THIRD_PARTY_NOTICES.md`.
+The fitting runtime and resulting mesh are client-side. The full upstream model is pruned during the build to its 24 identity components; no Python, local AI installation, GPU server, or paid AI API is required for this prototype. See `docs/architecture-and-cost.md` and `THIRD_PARTY_NOTICES.md`.

@@ -36,7 +36,7 @@ The app downloads the model once during the build/preparation step and serves it
 - Pinned XR Blocks source revision: `a31379f2977bd7669d968a9deff3322b0af73680`.
 - The `FaceFit.js` and `FaceCorrespondence.js` fitting implementation documents its upstream derivation from https://github.com/edualvarado/gnm-webcam-puppet — Apache License 2.0.
 - Quantized GNM browser model and UV sidecar: https://github.com/xrblocks/assets-gnm — Apache License 2.0.
-- Pinned model-asset revision: `35ab2adcfd38ebc8741b89c8fa96b19e39076cf8`; `gnm_head_web.bin` is approximately 35 MB and `gnm_head_uvs.bin` is approximately 397 KB.
+- Pinned model-asset revision: `35ab2adcfd38ebc8741b89c8fa96b19e39076cf8`. The build downloads the upstream ~35 MB `gnm_head_web.bin`, prunes it to the first 24 head-identity components (about 2.2 MB), and retains the ~397 KB UV sidecar. The derived file is generated locally by `scripts/prepare-gnm-fit-model.mjs` and is not a new upstream model.
 - The Apache 2.0 license text is included at `licenses/Apache-2.0.txt`.
 
 The GNM fitting lab runs landmark detection, identity fitting, mesh generation, and rendering in the user's browser. The user's photo is not uploaded to the GNM asset host or to an application backend.
