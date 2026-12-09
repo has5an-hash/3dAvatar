@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, Camera, Check, ChevronLeft, CircleAlert,
+  ArrowLeft, Camera, Check, CircleAlert,
   CloudOff, LoaderCircle, LockKeyhole, ShieldCheck, Sparkles, Trash2,
   Upload, UserRound, X
 } from 'lucide-react';
@@ -9,7 +9,7 @@ import { fitSelfie } from 'humanforge/human';
 import type { HumanConfig, HumanPackage, Landmark } from 'humanforge/human';
 import './photo-onboarding.css';
 
-type PhotoSlotId = 'front' | 'left45' | 'right45' | 'leftProfile' | 'rightProfile' | 'backHead';
+type PhotoSlotId = 'front' | 'left45' | 'right45' | 'leftProfile' | 'rightProfile';
 interface PhotoSlot { id: PhotoSlotId; title: string; angle: string; description: string; optional?: boolean; }
 interface PhotoQuality { faceDetected: boolean; notes: string[]; }
 interface Props {
@@ -24,8 +24,7 @@ const PHOTO_SLOTS: PhotoSlot[] = [
   { id: 'left45', title: 'زاویه چپ', angle: '۴۵°', description: 'صورت را حدود ۴۵ درجه به چپ بچرخان؛ هر دو چشم تا حدی دیده شوند.' },
   { id: 'right45', title: 'زاویه راست', angle: '۴۵°', description: 'صورت را حدود ۴۵ درجه به راست بچرخان و نور را ثابت نگه دار.' },
   { id: 'leftProfile', title: 'نیم‌رخ چپ', angle: '۹۰°', description: 'نمای نیم‌رخ چپ؛ خط پیشانی، بینی، لب و چانه واضح باشد.' },
-  { id: 'rightProfile', title: 'نیم‌رخ راست', angle: '۹۰°', description: 'نمای نیم‌رخ راست را با فاصله و نور مشابه ثبت کن.' },
-  { id: 'backHead', title: 'پشت سر', angle: '۱۸۰°', description: 'برای بررسی حجم و فرم مو؛ این عکس اختیاری است.', optional: true }
+  { id: 'rightProfile', title: 'نیم‌رخ راست', angle: 'حدود ۷۰°', description: 'صورت را به سمت راست خودت بچرخان تا نمای نیم‌رخ دیده شود.' }
 ];
 
 const DB_NAME = 'avatar-studio-private-photos';
@@ -136,10 +135,10 @@ function inspectCanvas(canvas: HTMLCanvasElement, slot: PhotoSlotId, detector: F
   brightness /= Math.max(1, samples);
   const notes: string[] = [];
   let landmarks: Landmark[] | undefined;
-  if (slot !== 'backHead' && detector) {
-    try { landmarks = detector.detect(canvas).faceLandmarks?.[0] as Landmark[] | undefined; } catch { landmarks = undefined; }
+  if (detector) {
+    try { landmarks = detector.detectForVideo(canvas, performance.now()).faceLandmarks?.[0] as Landmark[] | undefined; } catch { landmarks = undefined; }
   }
-  if (slot !== 'backHead') {
+  {
     if (!detector) {
       notes.push('موتور تشخیص هنوز آماده نیست؛ بررسی چهره پس از بارگذاری مدل انجام می‌شود.');
     } else if (!landmarks || landmarks.length < 468) {
@@ -174,7 +173,7 @@ async function fitFromFrontPhoto(
   gender: 'male' | 'female'
 ): Promise<HumanConfig> {
   const source = await canvasFromBlob(blob);
-  const initial = detector.detect(source).faceLandmarks?.[0] as Landmark[] | undefined;
+  const initial = detector.detectForVideo(source, performance.now()).faceLandmarks?.[0] as Landmark[] | undefined;
   if (!initial || initial.length < 468) {
     throw new Error('در عکس روبه‌رو چهره واضحی پیدا نشد. عکس را با نور بهتر و نمای مستقیم دوباره ثبت کن.');
   }
@@ -194,7 +193,7 @@ async function fitFromFrontPhoto(
   const context = crop.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('آماده‌سازی تصویر چهره ناموفق بود.');
   context.drawImage(source, cropX, cropY, cropWidth, cropHeight, 0, 0, crop.width, crop.height);
-  const refined = detector.detect(crop).faceLandmarks?.[0] as Landmark[] | undefined;
+  const refined = detector.detectForVideo(crop, performance.now()).faceLandmarks?.[0] as Landmark[] | undefined;
   const useCrop = Boolean(refined && refined.length >= 468);
   const fitCanvas = useCrop ? crop : source;
   const landmarks = useCrop ? refined as Landmark[] : initial;
@@ -215,14 +214,16 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
   const [currentSlot, setCurrentSlot] = useState<PhotoSlotId>('front');
   const [gender, setGender] = useState<'male' | 'female'>(initialGender);
   const [photoUrls, setPhotoUrls] = useState<Partial<Record<PhotoSlotId, string>>>({});
-  const [qualityBySlot, setQualityBySlot] = useState<Partial<Record<PhotoSlotId, PhotoQuality>>>({});
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [engineStatus, setEngineStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [engineError, setEngineError] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [liveFace, setLiveFace] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [scanMessage, setScanMessage] = useState('برای شروع، اجازه استفاده از دوربین را بده.');
+  const [scanCapturedCount, setScanCapturedCount] = useState(0);
+  const [stableProgress, setStableProgress] = useState(0);
+  const [scanComplete, setScanComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fitError, setFitError] = useState('');
   const [fitConfig, setFitConfig] = useState<HumanConfig | null>(null);
@@ -233,18 +234,22 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
   const fileInputRef = useRef<HTMLInputElement>(null);
   const blobsRef = useRef<Partial<Record<PhotoSlotId, Blob>>>({});
   const urlsRef = useRef<Partial<Record<PhotoSlotId, string>>>({});
+  const stableFramesRef = useRef(0);
+  const captureLockRef = useRef(false);
+  const lastVideoTimestampRef = useRef(0);
 
-  const activeSlot = useMemo(() => PHOTO_SLOTS.find((slot) => slot.id === currentSlot) || PHOTO_SLOTS[0], [currentSlot]);
-  const capturedCount = PHOTO_SLOTS.filter((slot) => !slot.optional && photoUrls[slot.id]).length;
-  const currentPhoto = photoUrls[currentSlot];
-  const currentQuality = qualityBySlot[currentSlot];
-  const canFit = Boolean(blobsRef.current.front) && engineStatus === 'ready' && !busy;
+  const activeSlot = PHOTO_SLOTS.find((slot) => slot.id === currentSlot) || PHOTO_SLOTS[0];
+  const slotIndex = PHOTO_SLOTS.findIndex((slot) => slot.id === currentSlot);
+  const capturedCount = PHOTO_SLOTS.filter((slot) => photoUrls[slot.id]).length;
+  const progressPercent = Math.min(100, Math.round(scanCapturedCount / PHOTO_SLOTS.length * 100));
 
   const stopCamera = () => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
     setCameraOpen(false);
     setLiveFace(false);
+    setStableProgress(0);
+    stableFramesRef.current = 0;
   };
 
   useEffect(() => {
@@ -254,7 +259,7 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
         const base = import.meta.env.BASE_URL;
         const fileset = await FilesetResolver.forVisionTasks(base + 'models/mediapipe/wasm');
         const common = {
-          runningMode: 'IMAGE' as const,
+          runningMode: 'VIDEO' as const,
           numFaces: 1,
           minFaceDetectionConfidence: 0.55,
           minFacePresenceConfidence: 0.55,
@@ -275,6 +280,7 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
         if (cancelled) { detector.close(); return; }
         detectorRef.current = detector;
         setEngineStatus('ready');
+        setScanMessage('موتور آماده است؛ برای شروع اسکن زنده، دکمه شروع را بزن.');
       } catch (error) {
         if (cancelled) return;
         setEngineStatus('error');
@@ -309,6 +315,14 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
       blobsRef.current = blobs;
       urlsRef.current = restored;
       setPhotoUrls(restored);
+      const count = PHOTO_SLOTS.filter((slot) => blobs[slot.id]).length;
+      setScanCapturedCount(count);
+      const firstMissing = PHOTO_SLOTS.find((slot) => !blobs[slot.id]);
+      if (firstMissing) setCurrentSlot(firstMissing.id);
+      if (count === PHOTO_SLOTS.length) {
+        setScanComplete(true);
+        setScanMessage('هر پنج نمای چهره قبلاً ثبت شده‌اند. می‌توانی آواتار را از عکس‌های ذخیره‌شده بسازی یا اسکن تازه‌ای شروع کنی.');
+      }
     };
     void restore();
     return () => { cancelled = true; };
@@ -320,36 +334,12 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
     void videoRef.current.play().catch(() => setCameraError('پخش تصویر دوربین در مرورگر ممکن نشد.'));
   }, [cameraOpen]);
 
-  useEffect(() => {
-    if (!cameraOpen || engineStatus !== 'ready' || !detectorRef.current) return;
-    let frame = 0, lastCheck = 0;
-    const scan = (time: number) => {
-      if (time - lastCheck > 350 && videoRef.current && videoRef.current.readyState >= 2) {
-        lastCheck = time;
-        try {
-          const found = Boolean(detectorRef.current?.detect(videoRef.current).faceLandmarks?.length);
-          setLiveFace((previous) => previous === found ? previous : found);
-        } catch { setLiveFace(false); }
-      }
-      frame = requestAnimationFrame(scan);
-    };
-    frame = requestAnimationFrame(scan);
-    return () => cancelAnimationFrame(frame);
-  }, [cameraOpen, engineStatus]);
-
-  useEffect(() => () => {
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    detectorRef.current?.close();
-    Object.values(urlsRef.current).forEach((url) => url && URL.revokeObjectURL(url));
-  }, []);
-
-  const savePhoto = async (slot: PhotoSlotId, blob: Blob, quality: PhotoQuality) => {
+  const savePhoto = async (slot: PhotoSlotId, blob: Blob) => {
     const old = urlsRef.current[slot];
     if (old) URL.revokeObjectURL(old);
     urlsRef.current[slot] = URL.createObjectURL(blob);
     blobsRef.current[slot] = blob;
     setPhotoUrls({ ...urlsRef.current });
-    setQualityBySlot((previous) => ({ ...previous, [slot]: quality }));
     setFitConfig(null);
     setFitError('');
     try {
@@ -358,110 +348,311 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
     } catch {
       setStorageWarning('ذخیره دائمی عکس در این مرورگر ممکن نشد؛ عکس تا پایان نشست در حافظه می‌ماند.');
     }
-    setNotice('عکس «' + (PHOTO_SLOTS.find((item) => item.id === slot)?.title || '') + '» ثبت شد.');
   };
 
-  const handleBlob = async (blob: Blob) => {
-    if (!privacyAccepted) { setNotice('ابتدا توضیح حریم خصوصی را تأیید کن.'); return; }
-    if (!blob.type.startsWith('image/')) { setNotice('فقط فایل تصویری قابل قبول است.'); return; }
-    if (blob.size > MAX_FILE_BYTES) { setNotice('حجم عکس بیشتر از ۱۲ مگابایت است. نسخه کم‌حجم‌تری انتخاب کن.'); return; }
-    setBusy(true);
-    setNotice('در حال بررسی کیفیت عکس...');
+  const clearPhotos = async (ask = true) => {
+    if (ask && !window.confirm('تمام عکس‌های ذخیره‌شده این پروژه از همین مرورگر حذف شوند؟')) return false;
+    Object.values(urlsRef.current).forEach((url) => url && URL.revokeObjectURL(url));
+    urlsRef.current = {};
+    blobsRef.current = {};
+    setPhotoUrls({});
+    setScanCapturedCount(0);
+    setScanComplete(false);
+    setFitConfig(null);
+    setFitError('');
     try {
-      const canvas = await canvasFromBlob(blob);
-      const quality = inspectCanvas(canvas, currentSlot, detectorRef.current);
-      await savePhoto(currentSlot, blob, quality);
-      if (quality.notes.length) setNotice('عکس ثبت شد؛ پیشنهادهای اصلاح را پایین صفحه بررسی کن.');
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : 'بررسی عکس ناموفق بود.');
-    } finally { setBusy(false); }
+      await deleteStoredPhoto();
+      setStorageWarning('');
+      return true;
+    } catch {
+      setStorageWarning('حذف کامل عکس‌ها از فضای مرورگر ممکن نشد.');
+      return false;
+    }
   };
 
-  const openCamera = async () => {
-    if (!privacyAccepted) { setNotice('ابتدا توضیح حریم خصوصی را تأیید کن.'); return; }
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError('دوربین در این مرورگر یا اتصال فعلی در دسترس نیست. از بارگذاری عکس استفاده کن.');
+  const startScan = async () => {
+    if (!privacyAccepted) {
+      setScanMessage('برای پردازش محلی تصاویر، ابتدا تأیید حریم خصوصی را فعال کن.');
       return;
+    }
+    if (engineStatus !== 'ready') {
+      setCameraError(engineStatus === 'error' ? engineError : 'موتور تشخیص هنوز آماده نشده است.');
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError('دوربین در این مرورگر یا اتصال فعلی در دسترس نیست. از عکس جایگزین استفاده کن.');
+      return;
+    }
+    const existing = PHOTO_SLOTS.filter((slot) => blobsRef.current[slot.id]).length;
+    if (existing === PHOTO_SLOTS.length) {
+      const confirmed = window.confirm('هر پنج زاویه قبلاً ثبت شده‌اند. اسکن جدید، عکس‌های قبلی را جایگزین می‌کند. ادامه می‌دهی؟');
+      if (!confirmed) return;
+      await clearPhotos(false);
+      setCurrentSlot('front');
+    } else {
+      const firstMissing = PHOTO_SLOTS.find((slot) => !blobsRef.current[slot.id]);
+      if (firstMissing) setCurrentSlot(firstMissing.id);
     }
     try {
       setCameraError('');
+      setFitConfig(null);
+      setFitError('');
+      setScanComplete(false);
+      stableFramesRef.current = 0;
+      captureLockRef.current = false;
+      lastVideoTimestampRef.current = 0;
+      setStableProgress(0);
+      setScanCapturedCount(PHOTO_SLOTS.filter((slot) => blobsRef.current[slot.id]).length);
       streamRef.current = await navigator.mediaDevices.getUserMedia({
         audio: false,
-        video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 1280 } }
+        video: {
+          facingMode: { ideal: 'user' },
+          width: { ideal: 1280 },
+          height: { ideal: 1280 },
+          frameRate: { ideal: 30, max: 30 }
+        }
       });
+      setScanMessage('دوربین فعال شد؛ صورتت را در مرکز قاب قرار بده.');
       setCameraOpen(true);
     } catch (error) {
       setCameraError(error instanceof Error ? error.message : 'دسترسی به دوربین ممکن نشد.');
     }
   };
 
-  const captureFromCamera = async () => {
-    const video = videoRef.current;
-    if (!video || video.readyState < 2 || !video.videoWidth) { setCameraError('تصویر دوربین هنوز آماده نیست.'); return; }
-    const canvas = document.createElement('canvas');
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94));
-    if (blob) await handleBlob(blob);
-  };
-
-  const onFileSelected = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (file) await handleBlob(file);
-  };
-
-  const removePhoto = async (slot: PhotoSlotId) => {
-    const url = urlsRef.current[slot];
-    if (url) URL.revokeObjectURL(url);
-    delete urlsRef.current[slot];
-    delete blobsRef.current[slot];
-    setPhotoUrls({ ...urlsRef.current });
-    setQualityBySlot((previous) => { const next = { ...previous }; delete next[slot]; return next; });
-    setFitConfig(null);
-    try { await deleteStoredPhoto(slot); } catch { setStorageWarning('حذف عکس از فضای ذخیره‌سازی مرورگر کامل نشد.'); }
-  };
-
-  const removeAllPhotos = async () => {
-    if (!window.confirm('تمام عکس‌های ذخیره‌شده این پروژه از همین مرورگر حذف شوند؟')) return;
-    Object.values(urlsRef.current).forEach((url) => url && URL.revokeObjectURL(url));
-    urlsRef.current = {};
-    blobsRef.current = {};
-    setPhotoUrls({});
-    setQualityBySlot({});
-    setFitConfig(null);
-    try { await deleteStoredPhoto(); setStorageWarning(''); setNotice('تمام عکس‌ها از این مرورگر حذف شدند.'); }
-    catch { setStorageWarning('حذف کامل عکس‌ها از فضای مرورگر ممکن نشد.'); }
-  };
-
   const fitAvatar = async () => {
     const front = blobsRef.current.front;
     const detector = detectorRef.current;
-    if (!front || !detector) return;
+    if (!front || !detector) {
+      setFitError('عکس روبه‌رو در دسترس نیست. ابتدا اسکن را کامل کن.');
+      return;
+    }
     setBusy(true);
     setFitError('');
-    setNotice('در حال تطبیق هندسه چهره و رنگ‌ها روی همین دستگاه...');
+    setScanMessage('در حال ساخت آواتار از تصویر ثبت‌شده، روی همین دستگاه...');
     try {
-      setFitConfig(await fitFromFrontPhoto(pkg, front, detector, gender));
-      setNotice('تطبیق اولیه چهره انجام شد. نتیجه را بررسی کن.');
+      const fitted = await fitFromFrontPhoto(pkg, front, detector, gender);
+      setFitConfig(fitted);
+      setScanMessage('تطبیق اولیه انجام شد. نتیجه را بررسی کن.');
     } catch (error) {
       setFitError(error instanceof Error ? error.message : 'تطبیق چهره ناموفق بود.');
-    } finally { setBusy(false); }
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const slotIndex = PHOTO_SLOTS.findIndex((slot) => slot.id === currentSlot);
-  const previousSlot = () => { if (slotIndex > 0) setCurrentSlot(PHOTO_SLOTS[slotIndex - 1].id); };
-  const nextSlot = () => { if (slotIndex < PHOTO_SLOTS.length - 1) setCurrentSlot(PHOTO_SLOTS[slotIndex + 1].id); };
+  const handleFallbackFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/') || file.size > MAX_FILE_BYTES) {
+      setCameraError('فایل باید یک عکس معتبر با حجم کمتر از ۱۲ مگابایت باشد.');
+      return;
+    }
+    if (!privacyAccepted) {
+      setCameraError('ابتدا تأیید حریم خصوصی را فعال کن.');
+      return;
+    }
+    setBusy(true);
+    setCameraError('');
+    try {
+      const canvas = await canvasFromBlob(file);
+      const quality = inspectCanvas(canvas, 'front', detectorRef.current);
+      if (!quality.faceDetected) throw new Error('در عکس انتخاب‌شده چهره واضحی پیدا نشد.');
+      await savePhoto('front', file);
+      setScanCapturedCount(1);
+      setScanComplete(true);
+      await fitAvatar();
+    } catch (error) {
+      setCameraError(error instanceof Error ? error.message : 'پردازش عکس ناموفق بود.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!cameraOpen || engineStatus !== 'ready' || !detectorRef.current) return;
+    let animationFrame = 0;
+    let lastProcessTime = 0;
+    const sampleCanvas = document.createElement('canvas');
+    sampleCanvas.width = 96;
+    sampleCanvas.height = 96;
+    const sampleContext = sampleCanvas.getContext('2d', { willReadFrequently: true });
+    const requiredStableFrames = 8;
+
+    const scanFrame = (time: number) => {
+      const video = videoRef.current;
+      if (time - lastProcessTime >= 180 && video && video.readyState >= 2 && video.videoWidth > 0) {
+        lastProcessTime = time;
+        try {
+          const timestamp = Math.max(time, lastVideoTimestampRef.current + 1);
+          lastVideoTimestampRef.current = timestamp;
+          const result = detectorRef.current?.detectForVideo(video, timestamp);
+          const landmarks = result?.faceLandmarks?.[0] as Landmark[] | undefined;
+          if (!landmarks || landmarks.length < 468) {
+            stableFramesRef.current = 0;
+            setStableProgress(0);
+            setLiveFace(false);
+            setScanMessage('صورت را داخل قاب قرار بده؛ بهتر است تنها یک نفر جلوی دوربین باشد.');
+          } else {
+            setLiveFace(true);
+            const xs = landmarks.map((point) => point.x);
+            const ys = landmarks.map((point) => point.y);
+            const minX = Math.min(...xs), maxX = Math.max(...xs);
+            const minY = Math.min(...ys), maxY = Math.max(...ys);
+            const faceWidth = maxX - minX;
+            const faceHeight = maxY - minY;
+            const centerX = (minX + maxX) / 2;
+            const eyeA = landmarks[33], eyeB = landmarks[263], nose = landmarks[1];
+            const eyeDistance = Math.max(0.001, Math.abs(eyeB.x - eyeA.x));
+            const yaw = (nose.x - (eyeA.x + eyeB.x) / 2) / eyeDistance;
+
+            let poseReady = false;
+            let instruction = '';
+            if (currentSlot === 'front') {
+              poseReady = Math.abs(yaw) < 0.12;
+              instruction = poseReady ? 'عالیه؛ مستقیم نگاه کن و ثابت بمان.' : 'مستقیم رو به دوربین نگاه کن.';
+            } else if (currentSlot === 'left45') {
+              poseReady = yaw >= 0.13 && yaw <= 0.52;
+              instruction = yaw < 0.13 ? 'سرت را کمی به سمت چپ خودت بچرخان.' : yaw > 0.52 ? 'کمی به روبه‌رو برگرد.' : 'زاویه عالی است؛ ثابت بمان.';
+            } else if (currentSlot === 'right45') {
+              poseReady = yaw <= -0.13 && yaw >= -0.52;
+              instruction = yaw > -0.13 ? 'سرت را کمی به سمت راست خودت بچرخان.' : yaw < -0.52 ? 'کمی به روبه‌رو برگرد.' : 'زاویه عالی است؛ ثابت بمان.';
+            } else if (currentSlot === 'leftProfile') {
+              poseReady = yaw > 0.48;
+              instruction = poseReady ? 'نیم‌رخ چپ مناسب است؛ ثابت بمان.' : 'بیشتر به سمت چپ خودت بچرخان.';
+            } else {
+              poseReady = yaw < -0.48;
+              instruction = poseReady ? 'نیم‌رخ راست مناسب است؛ ثابت بمان.' : 'بیشتر به سمت راست خودت بچرخان.';
+            }
+
+            let qualityReady = true;
+            if (faceWidth < (currentSlot.includes('Profile') ? 0.11 : 0.17)) {
+              qualityReady = false;
+              instruction = 'کمی به دوربین نزدیک‌تر شو تا جزئیات صورت ثبت شوند.';
+            } else if (centerX < 0.22 || centerX > 0.78 || minY < 0.03 || maxY > 0.97) {
+              qualityReady = false;
+              instruction = 'صورتت را در مرکز قاب و کامل داخل کادر قرار بده.';
+            } else if (sampleContext) {
+              sampleContext.clearRect(0, 0, 96, 96);
+              sampleContext.drawImage(
+                video,
+                Math.max(0, minX * video.videoWidth),
+                Math.max(0, minY * video.videoHeight),
+                Math.max(1, faceWidth * video.videoWidth),
+                Math.max(1, faceHeight * video.videoHeight),
+                0, 0, 96, 96
+              );
+              const pixels = sampleContext.getImageData(0, 0, 96, 96).data;
+              let brightness = 0;
+              for (let i = 0; i < pixels.length; i += 4) {
+                brightness += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+              }
+              brightness /= (96 * 96);
+              const sharpness = calculateSharpness(sampleCanvas);
+              if (brightness < 48) {
+                qualityReady = false;
+                instruction = 'نور محیط کم است؛ روبه‌روی یک نور ملایم قرار بگیر.';
+              } else if (brightness > 220) {
+                qualityReady = false;
+                instruction = 'نور مستقیم زیاد است؛ کمی از منبع نور فاصله بگیر.';
+              } else if (sharpness < 14) {
+                qualityReady = false;
+                instruction = 'تصویر کمی تار است؛ گوشی را ثابت نگه دار.';
+              }
+            }
+
+            const ready = poseReady && qualityReady;
+            if (ready) {
+              stableFramesRef.current += 1;
+              const progress = Math.min(100, Math.round(stableFramesRef.current / requiredStableFrames * 100));
+              setStableProgress(progress);
+              setScanMessage(progress >= 100 ? 'حالت مناسب است؛ عکس به‌صورت خودکار ثبت می‌شود...' : instruction + ' چند لحظه ثابت بمان.');
+            } else {
+              stableFramesRef.current = 0;
+              setStableProgress(0);
+              setScanMessage(instruction);
+            }
+
+            if (stableFramesRef.current >= requiredStableFrames && !captureLockRef.current) {
+              captureLockRef.current = true;
+              setScanMessage('عالیه! در حال ثبت خودکار نمای ' + activeSlot.title + '...');
+              void (async () => {
+                try {
+                  const captureCanvas = document.createElement('canvas');
+                  captureCanvas.width = video.videoWidth;
+                  captureCanvas.height = video.videoHeight;
+                  const captureContext = captureCanvas.getContext('2d');
+                  if (!captureContext) throw new Error('ثبت تصویر دوربین ممکن نشد.');
+                  captureContext.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+                  const blob = await new Promise<Blob | null>((resolve) => captureCanvas.toBlob(resolve, 'image/jpeg', 0.95));
+                  if (!blob) throw new Error('ساخت فایل عکس ناموفق بود.');
+                  await savePhoto(currentSlot, blob);
+                  setScanCapturedCount((count) => Math.min(PHOTO_SLOTS.length, count + 1));
+                  const nextSlot = PHOTO_SLOTS[slotIndex + 1];
+                  if (nextSlot) {
+                    setScanMessage('نمای ' + activeSlot.title + ' ثبت شد. حالا ' + nextSlot.description);
+                    setCurrentSlot(nextSlot.id);
+                    stableFramesRef.current = 0;
+                    setStableProgress(0);
+                  } else {
+                    setScanMessage('هر پنج نمای چهره ثبت شد. دوربین بسته می‌شود و آواتار در حال آماده‌سازی است...');
+                    setScanComplete(true);
+                    stopCamera();
+                    setBusy(true);
+                    try {
+                      const front = blobsRef.current.front;
+                      if (!front || !detectorRef.current) throw new Error('عکس اصلی یا موتور تشخیص در دسترس نیست.');
+                      const fitted = await fitFromFrontPhoto(pkg, front, detectorRef.current, gender);
+                      setFitConfig(fitted);
+                      setScanMessage('تطبیق اولیه انجام شد. نتیجه را بررسی کن.');
+                    } catch (error) {
+                      setFitError(error instanceof Error ? error.message : 'ساخت آواتار ناموفق بود.');
+                      setScanMessage('اسکن تمام شد، اما تطبیق آواتار نیاز به تلاش دوباره دارد.');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }
+                } catch (error) {
+                  setScanMessage(error instanceof Error ? error.message : 'ثبت خودکار عکس ناموفق بود؛ دوباره ثابت بمان.');
+                  stableFramesRef.current = 0;
+                  setStableProgress(0);
+                } finally {
+                  captureLockRef.current = false;
+                }
+              })();
+            }
+          }
+        } catch (error) {
+          stableFramesRef.current = 0;
+          setStableProgress(0);
+          setScanMessage(error instanceof Error ? 'خطا در تحلیل تصویر زنده: ' + error.message : 'تحلیل تصویر زنده ناموفق بود.');
+        }
+      }
+      animationFrame = requestAnimationFrame(scanFrame);
+    };
+
+    animationFrame = requestAnimationFrame(scanFrame);
+    return () => cancelAnimationFrame(animationFrame);
+  }, [cameraOpen, engineStatus, currentSlot, slotIndex, activeSlot.title, activeSlot.description, pkg, gender]);
+
+  useEffect(() => () => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    detectorRef.current?.close();
+    Object.values(urlsRef.current).forEach((url) => url && URL.revokeObjectURL(url));
+  }, []);
+
+  const removeAllPhotos = async () => {
+    if (!window.confirm('تمام عکس‌های ذخیره‌شده این پروژه از همین مرورگر حذف شوند؟')) return;
+    const cleared = await clearPhotos(false);
+    if (cleared) setScanMessage('تمام عکس‌ها از این مرورگر حذف شدند.');
+  };
 
   return (
     <main className="photo-onboarding" dir="rtl">
       <header className="photo-topbar">
         <div className="photo-brand">
           <div className="photo-brand-mark"><Sparkles size={20} /></div>
-          <div><strong>استودیوی آواتار</strong><span>ساخت نسخه سه‌بعدی شخصی</span></div>
+          <div><strong>استودیوی آواتار</strong><span>اسکن زنده چهره با دوربین</span></div>
           <span className="photo-beta">نسخه آزمایشی</span>
         </div>
         <button type="button" className="photo-skip-button" onClick={onSkip}>فعلاً رد می‌کنم <ArrowLeft size={16} /></button>
@@ -469,128 +660,129 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
 
       <section className="photo-intro">
         <div>
-          <span className="photo-kicker">YOUR DIGITAL TWIN</span>
-          <h1>آواتاری بساز که <em>شبیه خودت</em> باشد.</h1>
-          <p>چند عکس واضح از زوایای مختلف بگیر یا بارگذاری کن. موتور تطبیق، فرم اولیه چهره را مستقیماً در مرورگر تنظیم می‌کند.</p>
+          <span className="photo-kicker">LIVE FACE SCAN</span>
+          <h1>فقط جلوی دوربین بایست؛ <em>بقیه‌اش خودکار است.</em></h1>
+          <p>دوربین را یک‌بار روشن کن. راهنما زاویه سر را تشخیص می‌دهد، عکس‌ها را در لحظه مناسب خودکار ثبت می‌کند و در پایان آواتار اولیه را می‌سازد.</p>
           <div className="photo-benefits">
             <span><ShieldCheck size={15} /> پردازش روی دستگاه</span>
             <span><CloudOff size={15} /> بدون آپلود عکس</span>
-            <span><Sparkles size={15} /> قابل ویرایش در استودیو</span>
+            <span><Sparkles size={15} /> ثبت خودکار زاویه‌ها</span>
           </div>
         </div>
         <div className="photo-intro-art" aria-hidden="true">
           <div className="photo-orbit orbit-one" /><div className="photo-orbit orbit-two" />
-          <div className="photo-art-core"><UserRound size={74} strokeWidth={1.1} /></div>
-          <span className="photo-art-tag tag-front">FRONT</span><span className="photo-art-tag tag-side">PROFILE</span><span className="photo-art-tag tag-scan">3D SCAN</span>
+          <div className="photo-art-core"><Camera size={68} strokeWidth={1.1} /></div>
+          <span className="photo-art-tag tag-front">LIVE</span><span className="photo-art-tag tag-side">AUTO CAPTURE</span><span className="photo-art-tag tag-scan">5 ANGLES</span>
         </div>
       </section>
 
       <section className="photo-progress-panel">
         <div className="photo-progress-copy">
-          <div><strong>تصاویر چهره</strong><span>{capturedCount.toLocaleString('fa-IR')} از ۵ نمای پیشنهادی ثبت شده</span></div>
-          <b>{Math.round(capturedCount / 5 * 100).toLocaleString('fa-IR')}٪</b>
+          <div><strong>پیشرفت اسکن زنده</strong><span>{scanCapturedCount.toLocaleString('fa-IR')} از ۵ زاویه ثبت شده</span></div>
+          <b>{progressPercent.toLocaleString('fa-IR')}٪</b>
         </div>
-        <div className="photo-progress-track"><span style={{ width: Math.min(100, capturedCount / 5 * 100) + '%' }} /></div>
+        <div className="photo-progress-track"><span style={{ width: progressPercent + '%' }} /></div>
       </section>
 
       <div className="photo-main-grid">
         <aside className="photo-angle-panel">
-          <div className="photo-panel-heading"><div><span className="photo-kicker">PHOTO GUIDE</span><h2>راهنمای زاویه‌ها</h2></div><span>۶ نما</span></div>
+          <div className="photo-panel-heading"><div><span className="photo-kicker">SCAN SEQUENCE</span><h2>مراحل ثبت خودکار</h2></div><span>۵ نما</span></div>
           <div className="photo-angle-list">
-            {PHOTO_SLOTS.map((slot, index) => (
-              <button type="button" key={slot.id} className={'photo-angle-item' + (currentSlot === slot.id ? ' active' : '') + (photoUrls[slot.id] ? ' completed' : '')}
-                onClick={() => { stopCamera(); setCurrentSlot(slot.id); setFitConfig(null); }}>
-                <span className="photo-angle-thumb">{photoUrls[slot.id] ? <img src={photoUrls[slot.id]} alt="" /> : new Intl.NumberFormat('fa-IR').format(index + 1)}{photoUrls[slot.id] ? <i><Check size={12} /></i> : null}</span>
-                <span className="photo-angle-text"><strong>{slot.title}</strong><small>{slot.angle} • {slot.optional ? 'اختیاری' : index === 0 ? 'عکس اصلی' : 'تکمیلی'}</small></span>
-                <ChevronLeft size={16} />
-              </button>
-            ))}
+            {PHOTO_SLOTS.map((slot, index) => {
+              const isCurrent = currentSlot === slot.id && !scanComplete;
+              const isDone = Boolean(photoUrls[slot.id]);
+              return (
+                <div key={slot.id} className={'photo-angle-item' + (isCurrent ? ' active' : '') + (isDone ? ' completed' : '')}>
+                  <span className="photo-angle-thumb">{photoUrls[slot.id] ? <img src={photoUrls[slot.id]} alt="" /> : new Intl.NumberFormat('fa-IR').format(index + 1)}{isDone ? <i><Check size={12} /></i> : null}</span>
+                  <span className="photo-angle-text"><strong>{slot.title}</strong><small>{isDone ? 'ثبت شد' : isCurrent ? 'در حال اسکن' : slot.angle}</small></span>
+                  {isDone ? <Check size={15} /> : isCurrent && cameraOpen ? <span className="photo-angle-live-dot" /> : null}
+                </div>
+              );
+            })}
           </div>
-          <div className="photo-angle-note"><CircleAlert size={16} /><p>برای ساخت اولیه، عکس روبه‌رو ضروری است. نماهای دیگر برای بررسی فرم صورت و توسعه تطبیق چندزاویه‌ای جمع‌آوری می‌شوند.</p></div>
+          <div className="photo-angle-note"><CircleAlert size={16} /><p>سر را آرام بچرخان و هر بار چند لحظه ثابت بمان. سیستم فقط وقتی زاویه، نور و وضوح مناسب باشند عکس می‌گیرد.</p></div>
         </aside>
 
         <section className="photo-capture-panel">
           <div className="photo-capture-heading">
-            <div><span className="photo-kicker">STEP {String(slotIndex + 1).padStart(2, '0')} / 06</span><h2>{activeSlot.title} <small>{activeSlot.angle}</small></h2><p>{activeSlot.description}</p></div>
-            <span className={'photo-slot-status' + (currentPhoto ? ' ready' : '')}>{currentPhoto ? 'ثبت شده' : activeSlot.optional ? 'اختیاری' : 'در انتظار عکس'}</span>
+            <div><span className="photo-kicker">{cameraOpen ? 'LIVE CAMERA • STEP ' + String(slotIndex + 1).padStart(2, '0') : 'CAMERA SCAN'}</span><h2>{cameraOpen ? activeSlot.title : scanComplete ? 'اسکن چهره کامل شد' : 'آماده شروع اسکن'}</h2><p>{cameraOpen ? activeSlot.description : scanComplete ? 'پنج نمای چهره با دوربین ثبت شده‌اند.' : 'با یک بار اجازه دسترسی، تمام نماها پشت سر هم و خودکار ثبت می‌شوند.'}</p></div>
+            <span className={'photo-slot-status' + (scanComplete ? ' ready' : '')}>{scanComplete ? 'تکمیل شد' : cameraOpen ? 'دوربین روشن' : 'در انتظار شروع'}</span>
           </div>
 
-          <div className={'photo-camera-frame' + (cameraOpen ? ' camera-active' : '') + (currentPhoto && !cameraOpen ? ' has-photo' : '')}>
+          <div className={'photo-camera-frame' + (cameraOpen ? ' camera-active' : '') + (scanComplete ? ' has-photo' : '')}>
             {cameraOpen ? <>
               <video ref={videoRef} autoPlay muted playsInline />
-              <div className="photo-camera-overlay"><div className="photo-face-guide" />
-                <span className={'photo-live-status' + (liveFace ? ' detected' : '')}><i />{engineStatus === 'ready' ? liveFace ? 'چهره در کادر شناسایی شد' : 'صورت را داخل قاب قرار بده' : 'در انتظار موتور تشخیص'}</span>
+              <div className="photo-camera-overlay">
+                <div className="photo-face-guide" />
+                <span className={'photo-live-status' + (liveFace ? ' detected' : '')}><i />{liveFace ? 'چهره شناسایی شد' : 'در انتظار شناسایی چهره'}</span>
               </div>
-            </> : currentPhoto ? <>
-              <img className="photo-preview-image" src={currentPhoto} alt={'عکس ' + activeSlot.title} />
-              <span className="photo-preview-label"><Check size={14} /> پیش‌نمایش عکس ثبت‌شده</span>
-            </> : <div className="photo-empty-state"><div className="photo-empty-icon"><Camera size={30} /></div><strong>هنوز عکسی برای این زاویه ثبت نشده</strong><span>از دوربین استفاده کن یا یک عکس واضح بارگذاری کن.</span></div>}
+            </> : scanComplete ? <>
+              <div className="photo-scan-complete-art"><div><Check size={42} /></div><strong>۵ زاویه با موفقیت ثبت شد</strong><span>عکس‌ها به‌صورت محلی ذخیره شده‌اند.</span></div>
+            </> : <div className="photo-empty-state"><div className="photo-empty-icon"><Camera size={30} /></div><strong>آماده ثبت زنده تصاویر</strong><span>دوربین را روشن کن؛ نیازی به فشردن دکمه عکس‌برداری نیست.</span></div>}
           </div>
 
+          {cameraOpen ? <div className="photo-auto-status">
+            <div className="photo-auto-status-line"><span className="photo-auto-pulse" /> <strong>{scanMessage}</strong></div>
+            <div className="photo-stability-track"><span style={{ width: stableProgress + '%' }} /></div>
+            <small>{stableProgress > 0 ? 'ثابت نگه داشتن سر: ' + stableProgress.toLocaleString('fa-IR') + '٪' : 'منتظر قرار گرفتن در زاویه صحیح...'}</small>
+          </div> : <div className="photo-inline-notice">{scanMessage}</div>}
+
           <div className="photo-capture-actions">
-            {cameraOpen ? <>
-              <button type="button" className="photo-primary-action" onClick={() => void captureFromCamera()} disabled={busy}><Camera size={17} /> ثبت عکس</button>
-              <button type="button" className="photo-secondary-action" onClick={stopCamera}><X size={16} /> بستن دوربین</button>
+            {cameraOpen ? <button type="button" className="photo-secondary-action" onClick={stopCamera}><X size={16} /> توقف اسکن</button> : scanComplete ? <>
+              <button type="button" className="photo-primary-action" onClick={() => void fitAvatar()} disabled={busy || engineStatus !== 'ready'}>
+                {busy ? <LoaderCircle size={17} className="photo-spin" /> : <Sparkles size={17} />}{busy ? 'در حال ساخت...' : 'ساخت دوباره آواتار'}
+              </button>
+              <button type="button" className="photo-secondary-action" onClick={() => void startScan()} disabled={busy || engineStatus !== 'ready'}>اسکن مجدد</button>
             </> : <>
-              <button type="button" className="photo-primary-action" onClick={() => void openCamera()} disabled={!privacyAccepted || engineStatus === 'loading'}><Camera size={17} /> باز کردن دوربین</button>
-              <button type="button" className="photo-secondary-action" onClick={() => fileInputRef.current?.click()} disabled={!privacyAccepted || busy}><Upload size={16} /> بارگذاری عکس</button>
-              <input ref={fileInputRef} className="photo-file-input" type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={(event) => void onFileSelected(event)} />
+              <button type="button" className="photo-primary-action" onClick={() => void startScan()} disabled={!privacyAccepted || engineStatus !== 'ready' || busy}>
+                {engineStatus === 'loading' ? <LoaderCircle size={17} className="photo-spin" /> : <Camera size={17} />}
+                {engineStatus === 'loading' ? 'آماده‌سازی دوربین...' : 'شروع اسکن خودکار'}
+              </button>
+              {cameraError ? <button type="button" className="photo-secondary-action" onClick={() => fileInputRef.current?.click()} disabled={!privacyAccepted || busy}><Upload size={16} /> عکس جایگزین</button> : null}
+              <input ref={fileInputRef} className="photo-file-input" type="file" accept="image/jpeg,image/png,image/webp" capture="user" onChange={(event) => void handleFallbackFile(event)} />
             </>}
-            {currentPhoto && !cameraOpen ? <button type="button" className="photo-icon-action" onClick={() => void removePhoto(currentSlot)} title="حذف عکس"><Trash2 size={16} /></button> : null}
           </div>
 
           {cameraError ? <div className="photo-inline-error"><CircleAlert size={15} />{cameraError}</div> : null}
-          {notice ? <div className="photo-inline-notice">{notice}</div> : null}
-          {currentQuality?.notes?.length ? <div className="photo-quality-card"><strong><CircleAlert size={16} /> پیشنهادهای بهبود عکس</strong><ul>{currentQuality.notes.map((note, index) => <li key={index}>{note}</li>)}</ul></div> : currentPhoto ? <div className="photo-quality-ok"><Check size={15} /> عکس ثبت شده است. اگر وضوح و نور مناسب است، به زاویه بعدی برو.</div> : null}
-
-          <div className="photo-capture-footer">
-            <button type="button" className="photo-step-button" onClick={previousSlot} disabled={slotIndex === 0}><ArrowRight size={16} /> قبلی</button>
-            <span>{new Intl.NumberFormat('fa-IR').format(slotIndex + 1)} از ۶</span>
-            <button type="button" className="photo-step-button" onClick={nextSlot} disabled={slotIndex === 5}>زاویه بعدی <ArrowLeft size={16} /></button>
-          </div>
+          {fitError ? <div className="photo-fit-error"><CircleAlert size={16} />{fitError}</div> : null}
+          {storageWarning ? <div className="photo-inline-notice">{storageWarning}</div> : null}
         </section>
       </div>
 
       <section className="photo-bottom-grid">
         <div className="photo-privacy-card">
           <div className="photo-privacy-icon"><LockKeyhole size={20} /></div>
-          <div><strong>حریم خصوصی عکس‌ها</strong><p>عکس‌ها فقط در همین مرورگر و فضای محلی دستگاه ذخیره می‌شوند. هیچ عکس یا ویدیویی به سرور پروژه ارسال نمی‌شود. فایل موتور تشخیص نیز از خود پروژه بارگذاری می‌شود.</p>
-            <label className="photo-consent"><input type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} /><span>متوجه شدم و با پردازش و ذخیره محلی عکس‌ها موافقم.</span></label>
-            {storageWarning ? <small className="photo-storage-warning">{storageWarning}</small> : null}
+          <div><strong>حریم خصوصی تصاویر</strong><p>دوربین فقط پس از اجازه تو فعال می‌شود. تشخیص و تطبیق در مرورگر انجام می‌شود و هیچ عکس یا ویدیویی به سرور پروژه ارسال نمی‌شود. تصاویر در فضای محلی همین مرورگر ذخیره می‌شوند.</p>
+            <label className="photo-consent"><input type="checkbox" checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} /><span>با فعال شدن دوربین و پردازش و ذخیره محلی عکس‌ها موافقم.</span></label>
           </div>
         </div>
         <div className="photo-engine-card">
           <div className="photo-engine-icon">{engineStatus === 'ready' ? <ShieldCheck size={20} /> : engineStatus === 'error' ? <CircleAlert size={20} /> : <LoaderCircle size={20} className="photo-spin" />}</div>
           <div><strong>{engineStatus === 'ready' ? 'موتور تشخیص آماده است' : engineStatus === 'error' ? 'موتور تشخیص بارگذاری نشد' : 'در حال آماده‌سازی موتور تشخیص'}</strong>
-            <p>{engineStatus === 'ready' ? 'MediaPipe روی دستگاه اجرا می‌شود؛ عکس‌ها به سرویس بیرونی ارسال نمی‌شوند.' : engineStatus === 'error' ? engineError : 'مدل و فایل‌های پردازش محلی در حال بارگذاری هستند.'}</p>
+            <p>{engineStatus === 'ready' ? 'MediaPipe با حالت پردازش ویدیوی زنده اجرا می‌شود؛ GPU در اولویت و CPU جایگزین است.' : engineStatus === 'error' ? engineError : 'مدل و فایل‌های پردازش محلی در حال بارگذاری هستند.'}</p>
             {engineStatus === 'error' ? <button type="button" onClick={() => window.location.reload()}>تلاش دوباره</button> : null}
           </div>
         </div>
       </section>
 
       <section className="photo-fit-bar">
-        <div className="photo-fit-intro"><span className="photo-kicker">CREATE YOUR AVATAR</span><strong>آماده ساخت نسخه سه‌بعدی هستی؟</strong><p>برای تطبیق اولیه، عکس روبه‌رو کافی است؛ تکمیل زاویه‌های دیگر به بررسی بهتر کمک می‌کند.</p></div>
+        <div className="photo-fit-intro"><span className="photo-kicker">AVATAR BASE</span><strong>مدل پایه آواتار</strong><p>این انتخاب فقط مدل پایه را تعیین می‌کند؛ می‌توانی ظاهر را بعداً در استودیو تغییر بدهی.</p></div>
         <div className="photo-fit-controls">
           <div className="photo-gender-toggle" role="group" aria-label="انتخاب مدل پایه">
             <button type="button" className={gender === 'male' ? 'active' : ''} onClick={() => { setGender('male'); setFitConfig(null); }}>مردانه</button>
             <button type="button" className={gender === 'female' ? 'active' : ''} onClick={() => { setGender('female'); setFitConfig(null); }}>زنانه</button>
           </div>
-          <button type="button" className="photo-build-button" onClick={() => void fitAvatar()} disabled={!canFit}>
-            {busy ? <LoaderCircle size={17} className="photo-spin" /> : <Sparkles size={17} />}{busy ? 'در حال ساخت...' : 'ساخت آواتار از عکس'}
-          </button>
         </div>
       </section>
 
-      {fitError ? <div className="photo-fit-error"><CircleAlert size={16} />{fitError}</div> : null}
       {fitConfig ? <section className="photo-result-panel">
         <div className="photo-result-icon"><Check size={22} /></div>
-        <div className="photo-result-copy"><strong>تطبیق اولیه چهره انجام شد</strong><p>فرم پایه صورت، رنگ پوست و رنگ چشم از عکس روبه‌رو استخراج شده‌اند. مو، ریش و جزئیات ظریف هنوز نیاز به تنظیم دستی دارند؛ عکس‌های زاویه‌دار در این نسخه هنوز وارد حل هندسی چندنما نشده‌اند.</p></div>
-        <button type="button" className="photo-apply-button" onClick={() => onComplete(fitConfig, gender)}>ورود به استودیو با این آواتار <ArrowLeft size={17} /></button>
-        <button type="button" className="photo-retry-button" onClick={() => { setFitConfig(null); setFitError(''); }}>بازبینی عکس‌ها</button>
+        <div className="photo-result-copy"><strong>آواتار اولیه آماده است</strong><p>فرم پایه صورت، رنگ پوست و رنگ چشم از عکس روبه‌رو استخراج شده‌اند. در این نسخه، عکس‌های زاویه‌دار ثبت و ذخیره شده‌اند اما هنوز در حل هندسی چندنما استفاده نمی‌شوند؛ جزئیات مو و ریش نیز نیاز به تنظیم دستی دارند.</p></div>
+        <button type="button" className="photo-apply-button" onClick={() => onComplete(fitConfig, gender)}>ورود به استودیو <ArrowLeft size={17} /></button>
       </section> : null}
 
-      <div className="photo-future-note"><span><UserRound size={16} /> بازسازی بدن از تصاویر تمام‌قد</span><span><Sparkles size={16} /> اسکن دست، انگشت و ناخن</span><small>این دو بخش در گام‌های بعدی اضافه می‌شوند و هنوز فعال نیستند.</small></div>
-      <footer className="photo-footer"><span>پردازش محلی • نسخه آزمایشی</span><button type="button" onClick={() => void removeAllPhotos()}><Trash2 size={14} /> حذف همه عکس‌های ذخیره‌شده</button></footer>
+      <div className="photo-future-note"><span><UserRound size={16} /> اسکن تمام‌قد بدن</span><span><Sparkles size={16} /> اسکن دست، انگشت و ناخن</span><small>این مراحل در ادامه پروژه به ویزارد زنده اضافه می‌شوند.</small></div>
+      <footer className="photo-footer"><span>پردازش محلی • ثبت خودکار با دوربین</span><button type="button" onClick={() => void removeAllPhotos()}><Trash2 size={14} /> حذف همه عکس‌های ذخیره‌شده</button></footer>
     </main>
   );
 }
