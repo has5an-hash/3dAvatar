@@ -8,10 +8,9 @@ import { fitIdentity } from './gnm/FaceFit.js';
 import type { FaceFitResult } from './gnm/FaceFit.js';
 import './gnm-fit-lab.css';
 
-const ASSET_REVISION = '35ab2adcfd38ebc8741b89c8fa96b19e39076cf8';
-const ASSET_BASE = 'https://rawcdn.githack.com/xrblocks/assets-gnm/' + ASSET_REVISION + '/';
-const MODEL_URL = ASSET_BASE + 'gnm_head_web.bin';
-const UV_URL = ASSET_BASE + 'gnm_head_uvs.bin';
+const MODEL_BASE = import.meta.env.BASE_URL + 'models/';
+const MODEL_URL = MODEL_BASE + 'gnm_head_fit_lite.bin';
+const UV_URL = MODEL_BASE + 'gnm_head_uvs.bin';
 const PHOTO_DB = 'avatar-studio-private-photos';
 const PHOTO_STORE = 'photos';
 
@@ -72,7 +71,7 @@ export default function GnmFitLab() {
   useEffect(() => {
     let cancelled = false;
     const loadGnm = async () => {
-      setStatus('در حال دریافت مدل هندسی GNM (حدود ۳۵ مگابایت)...');
+      setStatus('در حال دریافت نسخه سبک مدل هندسی GNM...');
       const model = await GNMHeadModel.load(MODEL_URL, setModelProgress);
       try { await model.loadUvs(UV_URL); } catch { /* Vertex colors remain available without UVs. */ }
       if (cancelled) return;
@@ -295,7 +294,7 @@ export default function GnmFitLab() {
         <aside className="gnm-lab-controls">
           <section className="gnm-lab-card">
             <div className="gnm-lab-card-title"><span>۱</span><div><strong>آماده‌سازی موتور</strong><small>مدل سه‌بعدی و تشخیص چهره روی دستگاه</small></div></div>
-            <div className="gnm-lab-engine-row"><span className={modelState === 'ready' ? 'ok' : modelState === 'error' ? 'bad' : ''}>{modelState === 'ready' ? <Check size={15} /> : modelState === 'error' ? <CircleAlert size={15} /> : <LoaderCircle size={15} className="gnm-lab-spin" />}</span><div><strong>مدل هندسی GNM</strong><small>{modelState === 'ready' ? 'بارگذاری شد' : modelState === 'error' ? 'خطا در بارگذاری' : 'دریافت مدل حدود ۳۵ مگابایتی'}</small></div><b>{Math.round(modelProgress * 100).toLocaleString('fa-IR')}٪</b></div>
+            <div className="gnm-lab-engine-row"><span className={modelState === 'ready' ? 'ok' : modelState === 'error' ? 'bad' : ''}>{modelState === 'ready' ? <Check size={15} /> : modelState === 'error' ? <CircleAlert size={15} /> : <LoaderCircle size={15} className="gnm-lab-spin" />}</span><div><strong>مدل هندسی GNM</strong><small>{modelState === 'ready' ? 'بارگذاری شد' : modelState === 'error' ? 'خطا در بارگذاری' : 'دریافت نسخه سبک حدود ۲٫۲ مگابایتی'}</small></div><b>{Math.round(modelProgress * 100).toLocaleString('fa-IR')}٪</b></div>
             <div className="gnm-lab-progress"><span style={{ width: Math.round(modelProgress * 100) + '%' }} /></div>
             <div className="gnm-lab-engine-row"><span className={detectorState === 'ready' ? 'ok' : detectorState === 'error' ? 'bad' : ''}>{detectorState === 'ready' ? <Check size={15} /> : detectorState === 'error' ? <CircleAlert size={15} /> : <LoaderCircle size={15} className="gnm-lab-spin" />}</span><div><strong>MediaPipe Face Landmarker</strong><small>{detectorState === 'ready' ? 'آماده؛ GPU در اولویت و CPU جایگزین' : detectorState === 'error' ? 'بارگذاری ناموفق' : 'در حال آماده‌سازی'}</small></div></div>
           </section>
