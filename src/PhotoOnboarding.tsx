@@ -749,6 +749,19 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
         </section>
       </div>
 
+      {scanComplete ? (
+        <section className="photo-gnm-lab-entry">
+          <div>
+            <span className="photo-kicker">REAL 3D RECONSTRUCTION TEST</span>
+            <strong>آزمایش موتور واقعی ساخت سر سه‌بعدی</strong>
+            <p>عکس روبه‌روی ذخیره‌شده را به موتور هندسی GNM بده و مش سه‌بعدی اختصاصی را ببین؛ این بخش آزمایشی است و هنوز حل چندنمایی ندارد.</p>
+          </div>
+          <button type="button" onClick={() => window.location.assign(window.location.pathname + '?gnm-lab=1')}>
+            آزمایش بازسازی واقعی <ArrowLeft size={16} />
+          </button>
+        </section>
+      ) : null}
+
       <section className="photo-bottom-grid">
         <div className="photo-privacy-card">
           <div className="photo-privacy-icon"><LockKeyhole size={20} /></div>

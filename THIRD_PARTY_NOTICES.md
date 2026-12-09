@@ -27,3 +27,16 @@ https://github.com/abdulrehman043/humanforge/blob/main/LICENSE.ASSETS.md
 - WASM runtime files are copied from the installed package into the local build output.
 
 The app downloads the model once during the build/preparation step and serves it from its own public/models directory. User photographs are processed in the browser and are not uploaded to Google or to the app server. Review upstream package and model terms before redistributing this project outside its current prototype scope.
+
+
+## Google GNM Head and browser fitting runtime
+
+- Parametric head model: https://github.com/google/GNM — Apache License 2.0.
+- Browser forward model and fitting implementation: https://github.com/google/xrblocks/tree/main/samples/avatar_lab/gnm — Apache License 2.0.
+- Pinned XR Blocks source revision: `a31379f2977bd7669d968a9deff3322b0af73680`.
+- The `FaceFit.js` and `FaceCorrespondence.js` fitting implementation documents its upstream derivation from https://github.com/edualvarado/gnm-webcam-puppet — Apache License 2.0.
+- Quantized GNM browser model and UV sidecar: https://github.com/xrblocks/assets-gnm — Apache License 2.0.
+- Pinned model-asset revision: `35ab2adcfd38ebc8741b89c8fa96b19e39076cf8`; `gnm_head_web.bin` is approximately 35 MB and `gnm_head_uvs.bin` is approximately 397 KB.
+- The Apache 2.0 license text is included at `licenses/Apache-2.0.txt`.
+
+The GNM fitting lab runs landmark detection, identity fitting, mesh generation, and rendering in the user's browser. The user's photo is not uploaded to the GNM asset host or to an application backend.
