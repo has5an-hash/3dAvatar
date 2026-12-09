@@ -1,8 +1,28 @@
 # 3D Avatar Studio
 
-A web-based 3D avatar customization prototype. Phase 1 focuses on a live, editable avatar; photo-based face fitting and hand-photo fitting are planned for later phases.
+A web-based 3D avatar customization prototype. This milestone adds a local-first face-photo onboarding flow to the editable 3D avatar studio.
 
-## Phase 1 scope
+## Current photo workflow
+
+- Camera capture and manual image upload for front, left/right 45-degree, left/right profile and optional back-of-head views.
+- In-browser face detection and basic image-quality feedback for face presence, position and lighting.
+- Front-photo fitting with HumanForge fitSelfie: face-detail sliders, skin texture/tint and eye color.
+- MediaPipe Face Landmarker and its WASM runtime are prepared into public/models and served by this app.
+- Original photos are kept in browser IndexedDB only; no photo or video is sent to a server.
+- Users can delete locally stored photos from the onboarding screen.
+- The fitted config is saved with the existing local avatar configuration and can be edited in the 3D studio.
+
+## Important fitting limits
+
+This is an initial face-fitting pipeline, not a promise of an exact digital twin.
+
+- The current HumanForge solver fits from the front-facing image only. Additional angle photos are collected and stored locally for review and future multi-view fitting; they are not yet combined into a multi-view geometry solve.
+- Hair style/color, beard, fine wrinkles, exact nose profile and other fine identity details are not fully inferred. These still require manual adjustment or a later fitting milestone.
+- Body, hand, finger and nail photo-fitting flows are not part of this face milestone.
+- Camera quality feedback is advisory. A detected face does not guarantee a precise reconstruction.
+- Processing speed depends on the device and browser. GPU is attempted first and CPU is used as a fallback.
+
+## Phase 1 editor features
 
 - Male/female avatar presets
 - Hair styles and colors
@@ -14,32 +34,19 @@ A web-based 3D avatar customization prototype. Phase 1 focuses on a live, editab
 - Responsive desktop/mobile interface
 - Local save/load of the avatar configuration
 
-## Planned phases
-
-1. **Interactive 3D avatar editor** — the current milestone.
-2. **Face photo fitting** — use a user's face photo as a fitting reference, with clear limits and local-first processing.
-3. **Hand photo fitting** — fit hand proportions and appearance from photos; then expand nail customization.
-4. **Commerce integrations** — virtual try-on, beauty services, bookings and shop integrations.
-
 ## Technology
 
 - React + TypeScript + Vite
 - Three.js / WebGL
 - HumanForge realistic-human runtime and CC0 MakeHuman-derived assets
+- MediaPipe Tasks Vision running locally in the browser
+- IndexedDB for local photo storage
 - GitHub Actions + GitHub Pages for the public demo
 
-## Third-party assets and notices
+## Local development
 
-The 3D human runtime is provided by [HumanForge](https://github.com/abdulrehman043/humanforge) (MIT code license). Its MakeHuman/MPFB2-derived human model assets are documented by that project as CC0; see [HumanForge asset-license notes](https://github.com/abdulrehman043/humanforge/blob/main/LICENSE.ASSETS.md). The app will keep third-party notices and source references visible in this repository. Asset delivery is pinned to a specific upstream commit rather than a moving branch.
+Run npm install, then npm run dev. The predev and prebuild scripts prepare the local MediaPipe WASM files and download the Face Landmarker task model into public/models if it is not already present. The first preparation needs an internet connection; photo processing itself runs in the browser.
 
-## Status
+For production, run npm run build and npm run preview.
 
-The repository was empty when the prototype work began. This README records the agreed scope; implementation and browser testing are tracked in the phase-one branch. The phase-one branch builds the app and publishes the generated site to the `gh-pages` branch after the pinned HumanForge assets and TypeScript build pass.
-
-### One-time GitHub Pages setting
-
-The connected GitHub integration can push the site files, but it cannot change the repository's Pages administration setting. After the first successful workflow creates `gh-pages`, open **Settings → Pages**, choose **Deploy from a branch**, select **gh-pages** and **/(root)**, then save. GitHub will publish the demo at:
-
-https://has5an-hash.github.io/3dAvatar/
-
-The demo is considered live only after that URL loads successfully in a browser.
+See THIRD_PARTY_NOTICES.md for runtime, model and asset attribution. The public demo is considered live only after its published URL has been opened and verified in a browser.

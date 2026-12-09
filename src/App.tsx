@@ -32,6 +32,7 @@ import type {
 } from 'humanforge/human';
 import { AvatarStage } from './AvatarStage';
 import type { AvatarFocus, AvatarStageHandle } from './AvatarStage';
+import { PhotoOnboarding } from './PhotoOnboarding';
 
 const UPSTREAM_COMMIT = 'b629cbc9106f0565c909c4fa15cd91e5c98b38cf';
 const ASSET_BASE = 'https://cdn.jsdelivr.net/gh/abdulrehman043/humanforge@' + UPSTREAM_COMMIT + '/assets/human';
@@ -226,6 +227,13 @@ export default function App() {
   const [stageReady, setStageReady] = useState(false);
   const [stageError, setStageError] = useState('');
   const [saveState, setSaveState] = useState<'idle' | 'saved'>('idle');
+  const [showPhotoFlow, setShowPhotoFlow] = useState(() => {
+    try {
+      return window.localStorage.getItem('avatar-studio-photo-flow-v1') !== 'done';
+    } catch {
+      return true;
+    }
+  });
   const stageRef = useRef<AvatarStageHandle>(null);
   const [savedConfig] = useState<Partial<HumanConfig> | null>(() => {
     try {
@@ -327,6 +335,28 @@ export default function App() {
     setGender(next);
     setFocus('body');
     setSaveState('idle');
+  };
+
+  const finishPhotoFlow = (nextConfig: HumanConfig, nextGender: 'male' | 'female') => {
+    setGender(nextGender);
+    setConfig(nextConfig);
+    setShowPhotoFlow(false);
+    setSaveState('saved');
+    try {
+      window.localStorage.setItem('avatar-studio-photo-flow-v1', 'done');
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextConfig));
+    } catch {
+      // The avatar remains available in memory if local storage is unavailable.
+    }
+  };
+
+  const skipPhotoFlow = () => {
+    setShowPhotoFlow(false);
+    try {
+      window.localStorage.setItem('avatar-studio-photo-flow-v1', 'done');
+    } catch {
+      // Skipping still works for the current session.
+    }
   };
 
   const renderControl = (control: any) => {
@@ -443,6 +473,17 @@ export default function App() {
     );
   }
 
+  if (showPhotoFlow) {
+    return (
+      <PhotoOnboarding
+        pkg={pkg}
+        initialGender={gender}
+        onComplete={finishPhotoFlow}
+        onSkip={skipPhotoFlow}
+      />
+    );
+  }
+
   return (
     <main className="app-shell" dir="rtl">
       <header className="topbar">
@@ -460,6 +501,10 @@ export default function App() {
             {saveState === 'saved' ? <Check size={14} /> : <span className="status-dot" />}
             {saveState === 'saved' ? 'ذخیره شد' : 'ذخیره محلی خودکار'}
           </span>
+          <button type="button" className="top-action secondary" onClick={() => setShowPhotoFlow(true)}>
+            <Camera size={16} />
+            <span>تطبیق با عکس</span>
+          </button>
           <button type="button" className="top-action secondary" onClick={resetAvatar}>
             <RotateCcw size={16} />
             <span>بازنشانی</span>
@@ -607,7 +652,7 @@ export default function App() {
       </div>
 
       <footer className="app-footer">
-        <span>نمونه اولیه فاز اول • بدون بارگذاری عکس شخصی</span>
+        <span>پردازش عکس روی دستگاه • ذخیره محلی تصاویر</span>
         <span>مدل سه‌بعدی با HumanForge و دارایی‌های CC0</span>
       </footer>
     </main>

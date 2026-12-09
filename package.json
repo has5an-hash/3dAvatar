@@ -1,14 +1,18 @@
 {
   "name": "3d-avatar-studio",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
+    "predev": "npm run prepare:models",
     "build": "tsc -b && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "prebuild": "npm run prepare:models",
+    "preview": "vite preview --host 0.0.0.0",
+    "prepare:models": "node scripts/prepare-models.mjs"
   },
   "dependencies": {
+    "@mediapipe/tasks-vision": "1.1.1",
     "humanforge": "github:abdulrehman043/humanforge#b629cbc9106f0565c909c4fa15cd91e5c98b38cf",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
