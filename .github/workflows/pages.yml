@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - phase-1-avatar-studio
+      - gnm-head-fit-lab
   workflow_dispatch:
 
 permissions:
