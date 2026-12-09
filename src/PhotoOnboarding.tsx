@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Camera, Check, CircleAlert,
+  ArrowLeft, ArrowRight, Camera, Check, CircleAlert,
   CloudOff, LoaderCircle, LockKeyhole, ShieldCheck, Sparkles, Trash2,
   Upload, UserRound, X
 } from 'lucide-react';
@@ -240,6 +240,20 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
 
   const activeSlot = PHOTO_SLOTS.find((slot) => slot.id === currentSlot) || PHOTO_SLOTS[0];
   const slotIndex = PHOTO_SLOTS.findIndex((slot) => slot.id === currentSlot);
+  const guideDirection = currentSlot === 'left45' || currentSlot === 'leftProfile'
+    ? 'left'
+    : currentSlot === 'right45' || currentSlot === 'rightProfile'
+      ? 'right'
+      : 'front';
+  const guideText = currentSlot === 'front'
+    ? 'مستقیم به دوربین نگاه کن'
+    : currentSlot === 'left45'
+      ? 'سرت را کمی به چپ خودت بچرخان'
+      : currentSlot === 'right45'
+        ? 'سرت را کمی به راست خودت بچرخان'
+        : currentSlot === 'leftProfile'
+          ? 'نیم‌رخ چپ خودت را نشان بده'
+          : 'نیم‌رخ راست خودت را نشان بده';
   const capturedCount = PHOTO_SLOTS.filter((slot) => photoUrls[slot.id]).length;
   const progressPercent = Math.min(100, Math.round(scanCapturedCount / PHOTO_SLOTS.length * 100));
 
@@ -713,7 +727,21 @@ export function PhotoOnboarding({ pkg, initialGender, onComplete, onSkip }: Prop
             {cameraOpen ? <>
               <video ref={videoRef} autoPlay muted playsInline />
               <div className="photo-camera-overlay">
-                <div className="photo-face-guide" />
+                <div className={'photo-face-guide pose-' + currentSlot}>
+                  <svg className={'photo-guide-head pose-' + currentSlot} viewBox="0 0 160 210" aria-hidden="true">
+                    <path className="photo-guide-head-outline" d="M80 12 C48 12 28 37 28 75 L28 91 C28 128 46 154 65 165 L65 190 L95 190 L95 165 C114 154 132 128 132 91 L132 75 C132 37 112 12 80 12Z" />
+                    <path className="photo-guide-ear" d="M29 82 C12 73 12 111 33 116 M131 82 C148 73 148 111 127 116" />
+                    <path className="photo-guide-eye-line" d="M42 83 Q60 76 74 83 M86 83 Q100 76 118 83" />
+                    <path className="photo-guide-center-line" d="M80 32 L80 145" />
+                    <path className="photo-guide-nose-line" d="M80 84 L74 112 Q80 117 87 112" />
+                    <path className="photo-guide-mouth-line" d="M62 132 Q80 138 98 132" />
+                  </svg>
+                  <span className="photo-guide-target" />
+                </div>
+                <div className={'photo-guide-prompt direction-' + guideDirection}>
+                  {guideDirection === 'left' ? <ArrowRight size={26} strokeWidth={3} /> : guideDirection === 'right' ? <ArrowLeft size={26} strokeWidth={3} /> : <Camera size={20} />}
+                  <strong>{guideText}</strong>
+                </div>
                 <span className={'photo-live-status' + (liveFace ? ' detected' : '')}><i />{liveFace ? 'چهره شناسایی شد' : 'در انتظار شناسایی چهره'}</span>
               </div>
             </> : scanComplete ? <>
